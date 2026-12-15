@@ -21,6 +21,7 @@ export SimpleBacktrackingSearch
 export E2BacktrackingSearch
 export E2BacktrackingSearch2x2
 export estimate_solutions
+export estimate_search_tree
 export play!
 export preview
 export solve!

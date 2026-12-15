@@ -134,13 +134,13 @@ The number of solutions for any given [`Eternity2Puzzle`](@ref) can be estimated
 ```@repl
 using Eternity2Puzzles  # hide
 puzzle = Eternity2Puzzle();
-solutions, nodes = estimate_solutions(puzzle)
-trunc(Int, solutions)
+round(Int, estimate_solutions(puzzle))
 ```
 
-The return values of this function are the estimated number of solutions and the estimated number of nodes in the search tree for a backtracking search algorithm, as 128-bit floating point numbers.
-These values depend on the board size, the pre-placed pieces on the board, the numbers of different frame and inner color types, the frequencies/distribution of the colors over the pieces, and more.
-[`estimate_solutions`](@ref) accepts additional arguments that control permitted invalid joins and the placement order for a backtracking search.
+The number of solutions depends on the board size, the pre-placed pieces on the board, the numbers of different frame and inner color types, the numbers of edges for each color type on the pieces, and more.
+[`estimate_solutions`](@ref) accepts an optional `score` argument that controls whether and how many invalid joins between inner edges are permitted.
+
+A related function [`estimate_search_tree`](@ref) is also available to estimate the total number of nodes in the search tree, that a backtracking algorithm has to visit in order to find all solutions using an exhaustive search.
 
 
 ## Color patterns
@@ -149,4 +149,4 @@ The following numbering convention for the different color patterns is used by t
 
 ![Color patterns](assets/color_patterns.svg)
 
-For the solver algorithms and for other functions provided by this package it is not strictly necessary that the edge colors that are specified in an input file follow this numbering, except for the border color which must always be 0.
+For the solver algorithms and for other functions provided by this package it is not strictly necessary that the edge colors specified in an input file follow this numbering, except for the border color which must always be 0.

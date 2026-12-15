@@ -82,14 +82,14 @@ end
 @testset "Solution estimates" begin
     # Predicted number of solutions with constraint from the starter-piece
     puzzle = Eternity2Puzzle()
-    @test round(Int, estimate_solutions(puzzle)[1]) == 14702
+    @test round(Int, estimate_solutions(puzzle)) == 14702
 
     # Predicted number of solutions without the starter-piece
     puzzle = Eternity2Puzzle(starter_piece=false)
-    @test round(Int, estimate_solutions(puzzle)[1]) == 11526580
+    @test round(Int, estimate_solutions(puzzle)) == 11526580
 
     # Predicted number of solutions with the starter-piece and the 4 hint pieces (rounded up,
     # because there is at least 1 solution which was used to generate the hint pieces)
     puzzle = Eternity2Puzzle(hint_pieces=true)
-    @test ceil(Int, estimate_solutions(puzzle)[1]) == 1
+    @test ceil(Int, estimate_solutions(puzzle)) == 1
 end

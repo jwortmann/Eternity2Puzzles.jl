@@ -9,6 +9,7 @@ SimpleBacktrackingSearch
 E2BacktrackingSearch
 E2BacktrackingSearch2x2
 estimate_solutions
+estimate_search_tree
 play!
 preview
 solve!
