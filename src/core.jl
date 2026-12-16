@@ -778,14 +778,13 @@ end
     estimate_solutions(puzzle::Eternity2Puzzle)
     estimate_solutions(puzzle::Eternity2Puzzle, score::Int)
 
-Estimate the number of solutions for a given [`Eternity2Puzzle`](@ref) and the total number
-of nodes in the search tree for a backtracking algorithm, based on an extended version of
-the probability model for edge matching puzzles developed by Brendan Owen.
+Estimate the number of solutions for a given [`Eternity2Puzzle`](@ref), based on an extended
+version of the probability model for edge matching puzzles developed by Brendan Owen.
 
 If the optional `score` argument is given, the estimated number of partial solutions with at
 least `score` matching joins between inner edges on the board is returned. Note that invalid
-joins between the frame pieces are not considered, i.e. the estimation assumes that all
-frame pieces match exactly.
+joins between the frame pieces are not considered, i.e. the estimation assumes that there
+aren't any mismatched joins between the frame pieces.
 
 Pre-placed pieces on the board are considered to be additional constraints that must be
 satisfied in a solution.
@@ -990,7 +989,7 @@ function generate_search_path(puzzle::Eternity2Puzzle, strategy::Symbol)
 end
 
 
-function is_valid_search_path(puzzle::Eternity2Puzzle, path::Vector{String})
+function is_valid_search_path(puzzle::Eternity2Puzzle, path::Vector{String}; strict::Bool = false)
     nrows, ncols = size(puzzle)
     # Path must contain all board squares, including the squares of pre-placed pieces
     if length(path) != nrows * ncols || !allunique(path)
@@ -1011,17 +1010,20 @@ function is_valid_search_path(puzzle::Eternity2Puzzle, path::Vector{String})
         if board[row, col]
             return false
         end
-        # Check whether the square has at least 2 adjacent known edges (constraints), which
-        # is a requirement for the candidates lookup table
-        constraints = [
-            row == 1 || board[row-1, col],      # top edge
-            col == ncols || board[row, col+1],  # right edge
-            row == nrows || board[row+1, col],  # bottom edge
-            col == 1 || board[row, col-1]       # left edge
-        ]
-        nconstraints = count(constraints)
-        if nconstraints < 2 || nconstraints == 2 && iseven(sum(findall(constraints)))
-            return false
+        if strict
+            # Check whether the square has at least 2 adjacent known edges (constraints),
+            # which is a requirement for the piece candidates lookup table in a backtracking
+            # algorithm
+            constraints = [
+                row == 1 || board[row-1, col],      # top edge
+                col == ncols || board[row, col+1],  # right edge
+                row == nrows || board[row+1, col],  # bottom edge
+                col == 1 || board[row, col-1]       # left edge
+            ]
+            nconstraints = count(constraints)
+            if nconstraints < 2 || nconstraints == 2 && iseven(sum(findall(constraints)))
+                return false
+            end
         end
         # Mark square as occupied
         board[row, col] = true
