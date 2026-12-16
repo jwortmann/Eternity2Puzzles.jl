@@ -398,7 +398,7 @@ Here the search order on the right, which only fills the first 12 rows horizonta
     <img src="../assets/path_rowscan2.svg">
     <figcaption>Horizontal rowscan with the last 4 rows filled vertically - 7.000e+57 nodes</figcaption>
   </figure>
-  <figcaption><b>Figure 8</b>: Two search orders for the Eternity II puzzle with up to 10 invalid joins allowed</figcaption>
+  <figcaption><b>Figure 8</b>: Two search orders for the Eternity II puzzle with up to 10 invalid joins allowed within the four topmost rows</figcaption>
 </figure>
 ```
 
@@ -408,7 +408,7 @@ Here the search order on the right, which only fills the first 12 rows horizonta
     <source srcset="../assets/search_tree_470_dark.svg" media="(prefers-color-scheme: dark)">
     <img src="../assets/search_tree_470.svg">
   </picture>
-  <figcaption><b>Figure 9</b>: Search tree estimates with up to 10 invalid joins allowed</figcaption>
+  <figcaption><b>Figure 9</b>: Search tree estimates with up to 10 invalid joins allowed within the four topmost rows</figcaption>
 </figure>
 ```
 
