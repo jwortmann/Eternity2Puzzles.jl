@@ -1,6 +1,25 @@
 Eternity2Puzzles.jl Changelog
 =============================
 
+v0.4.0 (unreleased)
+-------------------
+
+Breaking changes:
+
+* The `estimate_solutions` function now only returns the estimated number of
+  solutions (as Float64), instead of the former tuple, which also included the
+  estimated search tree size for a backtracking algorithm. The latter is now
+  available in form of a new function `estimate_search_tree`.
+
+* Removed the `exhaustive_search` keyword argument for `SimpleBacktrackingSearch`
+  in favour of a new solver type `ExhaustiveBacktrackingSearch`. This new
+  exhaustive solver also accepts a `score` keyword argument to search for all
+  partial solutions with at least the given score, where invalid joins are allowed
+  between two inner pieces or between one inner piece and one frame piece.
+  The solver only outputs the number of solutions, but doesn't print or save the
+  solved boards.
+
+
 v0.3.1 (2026-09-19)
 -------------------
 

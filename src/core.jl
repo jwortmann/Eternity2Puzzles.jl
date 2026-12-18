@@ -58,7 +58,10 @@ julia> puzzle = Eternity2Puzzle()  # The original Eternity II puzzle
 16×16 Eternity2Puzzle with 1 piece:
 ...
 
-julia> puzzle[9, 8]  # Get number and rotation of the piece on square I8 (row 9, column 8)
+julia> puzzle[9, 8]  # Get number and rotation of the piece on row 9, column 8
+(139, 2)
+
+julia> puzzle["I8"]  # Alternative way for accessing board positions
 (139, 2)
 
 julia> load!(puzzle, "path/to/saved_board.et2")  # Load pieces on the board from a file
@@ -71,7 +74,7 @@ julia> puzzle = Eternity2Puzzle(8, 8)  # A puzzle with randomly generated pieces
 8×8 Eternity2Puzzle with 64 pieces, 112 matching edge pairs and 0 errors:
 ...
 
-julia> reset!(puzzle)  # Clear the entire board
+julia> reset!(puzzle);  # Clear the entire board
 
 julia> puzzle = Eternity2Puzzle(:eternity2, 12, 12)  # Eternity II pieces, but smaller board
 12×12 Eternity2Puzzle with 0 pieces:
@@ -576,7 +579,7 @@ function remap_piece_colors(puzzle::Eternity2Puzzle)
     virtual_border_color = UInt8(ncolors + 1)
     remapped_pieces = replace(puzzle.pieces, [color => UInt8(findfirst(isequal(color), remapped_colors)) for color in remapped_colors]...)
     # Find the corner pieces and assign a different "virtual" border color value to their
-    # border sides. This "trick" automatically ensures that only the corner pieces are
+    # border sides. This trick automatically ensures that only the corner pieces are
     # placed at the corner positions of the puzzle board, without the need for a special
     # check within the inner loop of the backtracking algorithm.
     for piece_colors in eachrow(remapped_pieces)
@@ -989,6 +992,15 @@ function generate_search_path(puzzle::Eternity2Puzzle, strategy::Symbol)
 end
 
 
+"""
+    is_valid_search_path(puzzle::Eternity2Puzzle, path::Vector{String}; strict::Bool = false)
+
+Check whether the given sequence of board squares is a valid backtracking search path, i.e.
+the path must contain all board squares exactly once (including the squares of pre-placed
+pieces, which must be at the start of the sequence). If the `strict` keyword argument is
+enabled, each square must have at least two adjacent edges with known colors (either from an
+already placed neighbouring piece or the border color constraint for frame pieces).
+"""
 function is_valid_search_path(puzzle::Eternity2Puzzle, path::Vector{String}; strict::Bool = false)
     nrows, ncols = size(puzzle)
     # Path must contain all board squares, including the squares of pre-placed pieces
@@ -1178,29 +1190,4 @@ function generate_pieces(
     end
 
     error("No valid edge color configuration found after $maxiters iterations")
-end
-
-
-function _print_progress(
-    puzzle::Eternity2Puzzle,
-    nodes::Int = 0,
-    restarts::Int = 0,
-    solutions::Int = 0;
-    verbose::Bool = true,
-    clear::Bool = true
-)
-    nrows, ncols = size(puzzle.board)
-    show_board = verbose && !displayable("image/png")
-    if clear
-        clear_lines = ifelse(show_board, nrows+3, 1)
-        print("\e[$(clear_lines)F\e[0J")
-    end
-    if show_board
-        display(puzzle)
-    end
-    pieces_str = "Pieces: $(count(!iszero, puzzle.board))/$(nrows*ncols)"
-    iterations_str = "   Nodes: $(round(nodes/1_000_000_000, digits=2)) B"
-    restarts_str = iszero(restarts) ? "" : "   Restarts: $restarts"
-    solutions_str = iszero(solutions) ? "" : "   Solutions: $solutions"
-    println(pieces_str, iterations_str, restarts_str, solutions_str)
 end
