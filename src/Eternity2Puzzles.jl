@@ -4,13 +4,10 @@ import DelimitedFiles
 import PNGFiles
 import Random
 using BitIntegers: UInt256
-using Colors: @colorant_str
-using Colors: distinguishable_colors
-using Colors: RGBA
+using Colors: @colorant_str, distinguishable_colors, RGBA
 using FixedPointNumbers: N0f8
-using FixedSizeArrays: FixedSizeArray
-using FixedSizeArrays: FixedSizeMatrix
-using FixedSizeArrays: FixedSizeVector
+using FixedSizeArrays: FixedSizeArray, FixedSizeMatrix, FixedSizeVector
+using Pkg.MiniProgressBars: MiniProgressBar, end_progress, show_progress
 using PrecompileTools: @compile_workload
 using Printf: @printf
 using Quadmath: Float128

@@ -302,7 +302,7 @@ end
     play!(:clue4)
     play!(puzzle::Eternity2Puzzle)
 
-Start the interactive GUI. Supported board sizes (rows x columns) are 16x16, 6x6, and 6x12.
+Start the interactive GUI.
 """
 function play!(puzzle::Eternity2Puzzle)
     nrows, ncols = size(puzzle.board)

@@ -344,12 +344,14 @@ function solve!(puzzle::Eternity2Puzzle, solver::ExhaustiveBacktrackingSearch)
     board[nrows, ncols+1] = RotatedPiece(left=ncolors+2)
     # State vector which holds the current candidate index for each search depth
     backtracking_state = FixedSizeVector{Int}(undef, maxdepth)
+    fill!(backtracking_state, 1)
     depth = fixed_pieces + 1
     current_invalid_joins = 0
     row, col, constraint_id = square_info[depth]
     idx = index_table[board[row+1, col].top, board[row, col+1].left, constraint_id]
     nodes = zeros(Int, maxdepth)
     nodes[1:fixed_pieces] .= 1
+    progress_bar = MiniProgressBar(max=1000, header="Progress", color=:cyan)
     @inbounds while true
         candidate = candidates[idx]
         candidate_number = candidate.number
@@ -372,17 +374,19 @@ function solve!(puzzle::Eternity2Puzzle, solver::ExhaustiveBacktrackingSearch)
             continue
         end
         nodes[depth] += 1
+        backtracking_state[depth] = idx
         if depth == maxdepth
+            update_progress!(progress_bar, candidates, backtracking_state)
             continue
         end
         board[row, col] = candidate
         available_pieces[candidate_number] = false
         current_invalid_joins += candidate.invalid_joins
-        backtracking_state[depth] = idx
         depth += 1
         row, col, constraint_id = square_info[depth]
         idx = index_table[board[row+1, col].top, board[row, col+1].left, constraint_id]
     end
+    end_progress(stdout, progress_bar)
     @info "Search finished with $(nodes[maxdepth]) solutions after $(sum(nodes)) nodes"
     @info "Nodes per depth" nodes=Tuple(nodes)
     @info "Nodes (cumulated sum)" nodes=Tuple(cumsum(nodes))
@@ -1279,6 +1283,39 @@ function solve!(
         end
     end
     nothing
+end
+
+
+function update_progress!(
+    progress_bar::MiniProgressBar,
+    candidates::AbstractVector{RotatedPiece},
+    backtracking_state::AbstractVector{Int}
+)
+    # Estimate backtracking progress based on the number of feasible and already checked
+    # candidate pieces for each search depth.
+    maxdepth = length(backtracking_state)
+    domain = ones(maxdepth)
+    checked = zeros(maxdepth)
+    for (depth, idx) in enumerate(backtracking_state)
+        idx -= 1
+        # Skip pre-placed pieces
+        if iszero(idx)
+            continue
+        end
+        # Determine index range for current candidates
+        min_idx = idx
+        while !iszero(candidates[min_idx].number)
+            min_idx -= 1
+        end
+        max_idx = idx + 1
+        while !iszero(candidates[max_idx].number)
+            max_idx += 1
+        end
+        domain[depth] = max_idx - min_idx - 1
+        checked[depth] = idx - min_idx - 1
+    end
+    progress_bar.current = floor(Int, 1000 * sum(checked[i] / prod(domain[j] for j = 1:i) for i = 1:maxdepth))
+    show_progress(stdout, progress_bar)
 end
 
 

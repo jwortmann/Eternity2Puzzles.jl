@@ -3,6 +3,9 @@ uuid = "7b8a590e-5f29-49cd-9d3d-d6aab43f7c56"
 version = "0.3.1"
 authors = ["Janos Wortmann <jwortmann@outlook.com>"]
 
+[workspace]
+projects = ["docs", "test"]
+
 [deps]
 BitIntegers = "c3b6d118-76ef-56ca-8cc7-ebb389d030a1"
 Colors = "5ae59095-9a9b-59fe-a467-6f913c188581"
@@ -12,6 +15,7 @@ FixedSizeArrays = "3821ddf9-e5b5-40d5-8e25-6813ab96b5e2"
 GLFW = "f7f18e0c-5ee9-5ccd-a5bf-e8befd85ed98"
 ModernGL = "66fc600b-dfda-50eb-8b99-91cfa97b1301"
 PNGFiles = "f57f5aa1-a3ce-4bc8-8ab9-96f992907883"
+Pkg = "44cfe95a-1eb2-52ea-b672-e2afdf69b78f"
 PrecompileTools = "aea7be01-6a6a-4083-8856-8a6e6704d82a"
 Printf = "de0858da-6303-5e67-8744-51eddeeeb8d7"
 Quadmath = "be4d8f0f-7fa4-5f49-b795-2f01399ab2dd"
@@ -35,6 +39,7 @@ GLFW = "4"
 ImageInTerminal = "0.5"
 ModernGL = "1"
 PNGFiles = "0.4"
+Pkg = "1.10"
 PrecompileTools = "1"
 Printf = "1.10"
 Quadmath = "1"
@@ -42,6 +47,3 @@ Random = "1.10"
 Scratch = "1"
 ZeroOrigin = "0.2"
 julia = "1.10"
-
-[workspace]
-projects = ["docs", "test"]
