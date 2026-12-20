@@ -190,31 +190,35 @@ m &= (r-1)(c-2) + (r-2)(c-1)
 ```
 as the total numbers of frame joins and inner joins on the board, we finally have the estimation for the number of puzzle solutions of the entirely filled board.
 
-Table 1 compares the predicted numbers of solutions with empirical results for the two smaller puzzles with 36 pieces that are shown in figure 3.
+Table 1 compares the predicted numbers of solutions with empirical results for different smaller puzzles with 36 pieces that are shown in figure 3.
 
 ```@raw html
 <figure style="display: flex; justify-content: space-around; flex-wrap: wrap">
   <span></span>
   <figure style="width: 40%">
-    <img src="../assets/pieces_06x06.png">
+    <img src="../assets/pieces_06x06_set_1.png">
+    <figcaption>Puzzle A: 3 frame colors, 5 inner colors,<br>260 solutions</figcaption>
+  </figure>
+  <figure style="width: 40%">
+    <img src="../assets/pieces_06x06_set_2.png">
     <figcaption>Puzzle A: 3 frame colors, 5 inner colors,<br>160 solutions</figcaption>
   </figure>
   <figure style="width: 40%">
     <img src="../assets/clue1.png">
-    <figcaption>Puzzle B: 4 frame colors, 3 inner colors, 115071633408 solutions</figcaption>
+    <figcaption>Puzzle C: 4 frame colors, 3 inner colors, 115071633408 solutions</figcaption>
   </figure>
   <figcaption><b>Figure 3</b>: 6x6 puzzles with different characteristics</figcaption>
 </figure>
 ```
 
-|                                    | Puzzle A |   Puzzle B   | Eternity II |
-| ---------------------------------- | -------- | ------------ | ----------- |
-| estimated solutions                |      146 | 262881014825 |       14702 |
-| actual solutions                   |      160 | 115071633408 |             |
-| symmetries due to the board        |        4 |            4 |           1 |
-| symmetries due to symmetric pieces |        1 |            4 |           1 |
-| symmetries due to identical pieces |        1 |          384 |           1 |
-| total symmetries                   |        4 |         6144 |           1 |
+|                                    | Puzzle A | Puzzle B |   Puzzle C   | Eternity II |
+| ---------------------------------- | -------- | -------- | ------------ | ----------- |
+| estimated solutions                |      146 |      146 | 262881014825 |       14702 |
+| actual solutions                   |      260 |      160 | 115071633408 |             |
+| symmetries due to the board        |        4 |        4 |            4 |           1 |
+| symmetries due to symmetric pieces |        1 |        1 |            4 |           1 |
+| symmetries due to identical pieces |        1 |        1 |          384 |           1 |
+| total symmetries                   |        4 |        4 |         6144 |           1 |
 
 ```@raw html
 <figure>
@@ -234,11 +238,11 @@ Figure 4 shows two different puzzles with 64 pieces, but with the same character
   <span></span>
   <figure style="width: 40%">
     <img src="../assets/pieces_08x08_set_1.png">
-    <figcaption>Puzzle C: 52 solutions</figcaption>
+    <figcaption>Puzzle D: 52 solutions</figcaption>
   </figure>
   <figure style="width: 40%">
     <img src="../assets/pieces_08x08_set_2.png">
-    <figcaption>Puzzle D: 96 solutions</figcaption>
+    <figcaption>Puzzle E: 96 solutions</figcaption>
   </figure>
   <figcaption><b>Figure 4</b>: 8x8 puzzles with 3 frame colors and 8 inner colors</figcaption>
 </figure>
@@ -250,7 +254,7 @@ Figure 4 shows two different puzzles with 64 pieces, but with the same character
     <source srcset="../assets/search_tree_8x8_dark.svg" media="(prefers-color-scheme: dark)">
     <img src="../assets/search_tree_8x8.svg">
   </picture>
-  <figcaption><b>Figure 5</b>: Estimated and empirical numbers of nodes in the search tree</figcaption>
+  <figcaption><b>Figure 5</b>: Estimated and empirical numbers of nodes in the search tree for 8x8 puzzles</figcaption>
 </figure>
 ```
 
@@ -322,10 +326,20 @@ More convenient for practical calculations is the probability of __at most__ ``N
 p_\text{m} = \sum_{i=0}^N p_\text{m}(m, m-i)\cdot C(m, i)
 ```
 
-Here, for simplicity the notation ``p_\text{m}`` on the left side of the equation represents the overall probability regarding the inner joins, and its exact meaning should be clear from context, i.e. in this case it is the probability for up to ``N`` invalid joins anywhere on the board.
+Here, for simplicity the notation ``p_\text{m}`` on the left side of the equation represents the overall probability regarding the inner joins, and its exact meaning should be clear from context, i.e. in this case it is the probability for up to ``N`` invalid joins anywhere on the board. Using ``p_\text{m}`` in the equation for the number of partial solutions from the previous section, we can now also calculate the search tree estimates for a backtracking search targeting a score with fewer than the maximum number of joins in the puzzle. Figure 8 compares the estimated and empirical numbers of nodes in the search tree for the 6x6 puzzles A and B from figure 3, both for perfect solutions (solid lines) and for partial solutions with 2 invalid joins allowed (dashed lines).
 
-Since allowing invalid joins increases the numbers of possible piece candidates for each square in a backtracking algorithm, an efficient implementation would likely restrict where exactly on the board these invalid joins are allowed.
-For example, instead of right from the beginning and over the entire board, the invalid joins might only be gradually allowed towards the end of the search, after some specified numbers of placed pieces ("slip array").
+```@raw html
+<figure>
+  <picture style="width: 100%">
+    <source srcset="../assets/search_tree_6x6_dark.svg" media="(prefers-color-scheme: dark)">
+    <img src="../assets/search_tree_6x6.svg">
+  </picture>
+  <figcaption><b>Figure 8</b>: Estimated and empirical numbers of nodes in the search tree for 6x6 puzzles, both for perfect solutions and for partial solutions with 2 invalid joins allowed</figcaption>
+</figure>
+```
+
+Since allowing invalid joins increases the numbers of possible piece candidates for each square in a backtracking algorithm, an efficient implementation needs to restrict where exactly on the board these invalid joins are allowed.
+For example, instead of right from the beginning and over the entire board, it is more useful to only gradually allow more and more invalid joins towards the end of the search, after some specified numbers of placed pieces ("slip array").
 In this case we have to replace the factor ``C(m, i)`` in the equation by the number of ways to arrange ``i`` invalid joins over a total of ``m`` joins, while satisfying the restictions from the given slip array.
 
 Let ``d=[d_1, d_2, \ldots, d_N]`` with ``d_1\le d_2\le\ldots\le d_N`` be an ordered slip array with ``N`` entries, that specifies the search depths (i.e. the number of placed pieces) at which another invalid join is allowed.
@@ -380,7 +394,7 @@ p_\text{m} = \sum_{i=0}^N p_\text{m}(m, m-i)\cdot W(p, i)
 Note that if invalid joins are allowed only for the inner edges, the optimal search order is usually different from the best search order if no invalid joins were allowed.
 The reason for that is because allowing mismatching inner edges significantly increases the number of possible piece candidates for the inner board squares.
 Therefore a search order which prioritizes the frame squares during the later phase of the search when invalid joins are allowed is more efficient than a search order which for example leaves the entire top row of the board until the very end.
-Figures 8 and 9 show the total number of nodes in the search tree for two different search orders, assuming that up to 10 invalid inner joins (target score 470) within the four topmost rows of the Eternity II board are allowed, which corresponds to the slip array
+Figures 9 and 10 show the total number of nodes in the search tree for two different search orders, assuming that up to 10 invalid inner joins (target score 470) within the four topmost rows of the Eternity II board are allowed, which corresponds to the slip array
 ```math
 [192, 192, 192, 192, 192, 192, 192, 192, 192, 192]
 ```
@@ -398,7 +412,7 @@ Here the search order on the right, which only fills the first 12 rows horizonta
     <img src="../assets/path_rowscan2.svg">
     <figcaption>Horizontal rowscan with the last 4 rows filled vertically - 7.000e+57 nodes</figcaption>
   </figure>
-  <figcaption><b>Figure 8</b>: Two search orders for the Eternity II puzzle with up to 10 invalid joins allowed within the four topmost rows</figcaption>
+  <figcaption><b>Figure 9</b>: Two search orders for the Eternity II puzzle with up to 10 invalid joins allowed within the four topmost rows</figcaption>
 </figure>
 ```
 
@@ -408,7 +422,7 @@ Here the search order on the right, which only fills the first 12 rows horizonta
     <source srcset="../assets/search_tree_470_dark.svg" media="(prefers-color-scheme: dark)">
     <img src="../assets/search_tree_470.svg">
   </picture>
-  <figcaption><b>Figure 9</b>: Search tree estimates with up to 10 invalid joins allowed within the four topmost rows</figcaption>
+  <figcaption><b>Figure 10</b>: Search tree estimates with up to 10 invalid joins allowed within the four topmost rows</figcaption>
 </figure>
 ```
 

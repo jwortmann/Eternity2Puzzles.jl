@@ -1292,7 +1292,7 @@ function update_progress!(
     backtracking_state::AbstractVector{Int}
 )
     # Estimate backtracking progress based on the number of feasible and already checked
-    # candidate pieces for each search depth.
+    # piece candidates for each search depth.
     maxdepth = length(backtracking_state)
     domain = ones(maxdepth)
     checked = zeros(maxdepth)
@@ -1307,12 +1307,13 @@ function update_progress!(
         while !iszero(candidates[min_idx].number)
             min_idx -= 1
         end
+        min_idx += 1
         max_idx = idx + 1
         while !iszero(candidates[max_idx].number)
             max_idx += 1
         end
-        domain[depth] = max_idx - min_idx - 1
-        checked[depth] = idx - min_idx - 1
+        domain[depth] = max_idx - min_idx
+        checked[depth] = idx - min_idx
     end
     progress_bar.current = floor(Int, 1000 * sum(checked[i] / prod(domain[j] for j = 1:i) for i = 1:maxdepth))
     show_progress(stdout, progress_bar)

@@ -107,5 +107,5 @@ $data << EOD
 EOD
 
 plot $data using 1:2 ls 1 title 'model', \
-     $data using 1:3 ls 2 title 'Puzzle C', \
-     $data using 1:4 ls 3 title 'Puzzle D'
+     $data using 1:3 ls 2 title 'Puzzle D', \
+     $data using 1:4 ls 3 title 'Puzzle E'
