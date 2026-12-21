@@ -784,13 +784,17 @@ end
 Estimate the number of solutions for a given [`Eternity2Puzzle`](@ref), based on an extended
 version of the probability model for edge matching puzzles developed by Brendan Owen.
 
-If the optional `score` argument is given, the estimated number of partial solutions with at
-least `score` matching joins between inner edges on the board is returned. Note that invalid
-joins between the frame pieces are not considered, i.e. the estimation assumes that there
-aren't any mismatched joins between the frame pieces.
-
 Pre-placed pieces on the board are considered to be additional constraints that must be
 satisfied in a solution.
+
+If the optional `score` argument is given, the estimated number of partial solutions with at
+least `score` matching joins between inner edges on the board is returned. Note that invalid
+joins between the frame pieces are not considered, i.e. it is assumed that there aren't any
+mismatched joins between the frame pieces. To estimate the number of partial solutions with
+the invalid joins allowed only gradually towards the end of the search of a backtracking
+algorithm, use the `estimate_search_tree` function instead, with `path` and `slip_array`
+arguments, and with a `verbose=true` keyword argument. The estimated number of solutions is
+equivalent to the number of nodes at the final search depth.
 
 # Examples
 
