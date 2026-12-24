@@ -1,3 +1,32 @@
+const PROGRESS_BAR_MAX = 1000
+
+"""
+Holds information about a particular position on the board, including an ID for the
+constraints from adjacent pre-placed pieces, and the maximum number of allowed invalid joins
+when the backtracking search reaches this position.
+"""
+struct PositionInfo
+    row::Int
+    col::Int
+    constraint_id::Int
+    max_invalid_joins::Int
+end
+
+""" Represents a pre-rotated piece candidate for the lookup table """
+@kwdef struct RotatedPiece
+    number::Int = 0        # Piece number
+    rotation::Int = 0      # Quarter-rotations in clockwise direction
+    top::UInt8 = 0         # Color number of the top side
+    left::UInt8 = 0        # Color number of the left side
+    invalid_joins::Int = 0 # Number of mismatched edges (bottom and right sides): 0 or 1 or 2
+end
+
+Broadcast.broadcastable(x::RotatedPiece) = Ref(x)
+
+
+############################################################################################
+
+
 """
     SimpleBacktrackingSearch()
     SimpleBacktrackingSearch(; seed::Int=1, slip_array::Vector{Int}=[])
@@ -10,18 +39,16 @@ piece can be placed. The implementation favours flexibility over maximum perform
 # Examples
 
 ```julia-repl
-julia> puzzle = Eternity2Puzzle(:clue1)
-6×6 Eternity2Puzzle with 0 pieces:
-...
+julia> puzzle = Eternity2Puzzle(:clue1);
 
 julia> solve!(puzzle; alg=SimpleBacktrackingSearch())
 6×6 Eternity2Puzzle with 36 pieces, 60 matching edge pairs and 0 errors:
-  36/1   7/1  23/1  31/1  12/1  26/2
-  25/0  35/3   4/3  29/2  27/1  22/2
-  16/0   8/1   2/1   6/2   1/1  18/2
-  10/0  30/3  32/1  24/2   3/0  13/2
-  20/0  33/2   9/1  19/1   5/2  17/2
-  34/0  21/3  11/3  15/3  28/3  14/3
+  26/1  28/1  20/1  13/1  15/1  34/2
+  12/0  35/2   6/3   4/1  24/3  17/2
+  10/0  33/3   3/1  30/3   8/2  31/2
+  18/0  19/0   5/3  29/3   1/0  21/2
+   7/0  32/1  27/0   9/2   2/1  25/2
+  14/0  23/3  16/3  11/3  22/3  36/3
 ```
 """
 @kwdef struct SimpleBacktrackingSearch <: Eternity2Solver
@@ -29,250 +56,110 @@ julia> solve!(puzzle; alg=SimpleBacktrackingSearch())
     slip_array::Vector{Int} = Int[]
 end
 
-struct RotatedPiece2
-    number::Int
-    rotation::Int
-    top::UInt8
-    right::UInt8
-    invalid_joins::Int
-end
-
-Broadcast.broadcastable(x::RotatedPiece2) = Ref(x)
-
 
 function solve!(puzzle::Eternity2Puzzle, solver::SimpleBacktrackingSearch)
-    @info "Solver parameters" seed=solver.seed slip_array=Tuple(solver.slip_array)
-    Random.seed!(solver.seed)
-
     nrows, ncols = size(puzzle)
     npieces = size(puzzle.pieces, 1)
-    ncolors = border_color = length(unique(puzzle.pieces))
-    maxdepth = nrows * ncols
-
     @assert npieces >= nrows * ncols "Number of pieces is incompatible with the board dimensions"
-
+    @info "Solver parameters" seed=solver.seed slip_array=Tuple(solver.slip_array)
+    maxdepth = nrows * ncols
     pieces, frame_colors_range, inner_colors_range = remap_piece_colors(puzzle)
-
     frame_colors = length(frame_colors_range)
     inner_colors = length(inner_colors_range)
-
+    ncolors = frame_colors + inner_colors
     fixed_pieces = count(!iszero, puzzle.board)
     symmetries = symmetry_factor(puzzle)
-
     @info "Puzzle properties" frame_colors inner_colors fixed_pieces symmetries
-
     if fixed_pieces == nrows * ncols
         @warn "Puzzle already solved. Use reset! to clear the puzzle board."
         return
     end
-
-    available = FixedSizeVector{Bool}(undef, npieces)
-    fill!(available, true)
-    available[filter(!iszero, puzzle.board .>> 2)] .= false
-
-    constraints = NTuple{2, UInt8}[(0x00, 0x00)]
-    rowcol = FixedSizeVector{NTuple{4, Int}}(undef, maxdepth)
-    depth = fixed_pieces + 1
-    for row = nrows:-1:1, col = 1:ncols
-        iszero(puzzle.board[row, col]) || continue
-        top = 0x00
-        right = 0x00
-        if row > 1
-            piece, rotation = puzzle[row-1, col]
-            if !iszero(piece)
-                top = pieces[piece, mod1(1 - rotation, 4)]
-            end
-        end
-        if col < ncols
-            piece, rotation = puzzle[row, col+1]
-            if !iszero(piece)
-                right = pieces[piece, mod1(2 - rotation, 4)]
-            end
-        end
-        constraint = findfirst(isequal((top, right)), constraints)
-        if isnothing(constraint)
-            push!(constraints, (top, right))
-            constraint = length(constraints)
-        end
-        rowcol[depth] = (row, col+1, constraint, count(<=(depth), solver.slip_array))
-        depth += 1
-    end
-    nconstraints = length(constraints)
-
-    candidates_table = [RotatedPiece2[] for _ in 1:ncolors+1, _ in 1:ncolors+1, _ in 1:nconstraints]
-    for (piece, piece_colors) in enumerate(eachrow(pieces))
-        if !available[piece] continue end
-        for rotation = 0:3
-            bottom, left, top, right = circshift(piece_colors, rotation)
-            for (constraint, (t, r)) in enumerate(constraints)
-                # Check whether piece candidate satisfies the constraints from adjacent pieces
-                # TODO if invalid joins are allowed, also consider candidates that don't satisfy
-                # the constraints but set the corresponding number of invalid joins
-                if (top != t > 0) || (right != r > 0) continue end
-                # Piece candidates with 0 invalid joins
-                push!(candidates_table[bottom, left, constraint], RotatedPiece2(piece, rotation, top, right, 0))
-                if !isempty(solver.slip_array)
-                    # Piece candidates with 1 invalid join
-                    if left in inner_colors_range
-                        for l in inner_colors_range
-                            if l == left continue end
-                            push!(candidates_table[bottom, l, constraint], RotatedPiece2(piece, rotation, top, right, 1))
-                        end
-                    end
-                    if bottom in inner_colors_range
-                        for b in inner_colors_range
-                            if b == bottom continue end
-                            push!(candidates_table[b, left, constraint], RotatedPiece2(piece, rotation, top, right, 1))
-                        end
-                    end
-                    # Piece candidates with 2 invalid joins
-                    if left in inner_colors_range && bottom in inner_colors_range
-                        for l in inner_colors_range
-                            if l == left continue end
-                            for b in inner_colors_range
-                                if b == bottom continue end
-                                push!(candidates_table[b, l, constraint], RotatedPiece2(piece, rotation, top, right, 2))
-                            end
-                        end
-                    end
-                end
-            end
-        end
-    end
-
-    for idx in eachindex(IndexCartesian(), candidates_table)
-        selected_candidates = candidates_table[idx]
-        n = length(selected_candidates)
-        if n > 1
-            bottom = idx[1]
-            left = idx[2]
-            # Filter out rotationally symmetric individual piece candidates
-            for k = n:-1:1
-                p = selected_candidates[k]
-                if p.top == bottom && p.right == left && p.rotation > ifelse(bottom == left, 0, 1)
-                    deleteat!(selected_candidates, k)
-                end
-            end
-            Random.shuffle!(selected_candidates)
-            # Sort by number of invalid joins, in order to prefer pieces that match best.
-            # Note that the random order from the shuffle is preserved between candidates
-            # with the same number of invalid joins.
-            sort!(selected_candidates; by=x->x.invalid_joins)
-        end
-    end
-
-    ncandidates = mapreduce(length, +, candidates_table)
-    @info "Pieces lookup table" ncandidates
-
-    candidates = FixedSizeVector{RotatedPiece2}(undef, ncandidates)
-    index_table = FixedSizeArray{UnitRange{Int}}(undef, ncolors+1, ncolors+1, nconstraints)
-    idx = 1
-    for constraint = 1:nconstraints, left = 1:ncolors+1, bottom = 1:ncolors+1
-        start_idx = idx
-        for candidate in candidates_table[bottom, left, constraint]
-            candidates[idx] = candidate
-            idx += 1
-        end
-        end_idx = idx - 1
-        index_table[bottom, left, constraint] = start_idx:end_idx
-    end
-
-    board = FixedSizeMatrix{RotatedPiece2}(undef, nrows+1, ncols+1)
-    empty_square = RotatedPiece2(0, 0, 0x00, 0x00, 0)
-    edge_border = RotatedPiece2(0, 0, border_color, border_color, 0)
-    corner_border = RotatedPiece2(0, 0, border_color+1, border_color+1, 0)
-    board[1, 1] = corner_border
-    board[nrows, 1] = corner_border
-    board[nrows+1, 2] = corner_border
-    board[nrows+1, ncols+1] = corner_border
-    board[2:nrows-1, 1] .= edge_border
-    board[nrows+1, 3:ncols] .= edge_border
+    available_pieces = FixedSizeVector{Bool}(undef, npieces)
+    fill!(available_pieces, true)
+    available_pieces[filter(!iszero, puzzle.board .>> 2)] .= false
+    Random.seed!(solver.seed)
+    position_info, candidates, index_table = _prepare_candidates_table_with_constraints(puzzle, solver.slip_array)
+    # Prepare board with pre-placed pieces and with an additional row/column at the bottom
+    # and right sides for the constraints of the frame pieces
+    board = FixedSizeMatrix{RotatedPiece}(undef, nrows+1, ncols+1)
     for col = 1:ncols, row = 1:nrows
         piece, rotation = puzzle[row, col]
-        if iszero(piece)
-            board[row, col+1] = empty_square
-        else
+        if !iszero(piece)
             top = pieces[piece, mod1(3 - rotation, 4)]
-            right = pieces[piece, 4 - rotation]
-            board[row, col+1] = RotatedPiece2(piece, rotation, top, right, 0)
+            left = pieces[piece, mod1(2 - rotation, 4)]
+            board[row, col] = RotatedPiece(piece, rotation, top, left, 0)
         end
     end
-
-    idx_state = FixedSizeVector{UnitRange{Int}}(undef, maxdepth)
-    invalid_joins = FixedSizeVector{Int}(undef, maxdepth)
-    fill!(invalid_joins, 0)
-
+    board[nrows+1, 1] = RotatedPiece(top=ncolors+2)
+    board[nrows+1, 2:ncols-1] .= RotatedPiece(top=ncolors+1)
+    board[nrows+1, ncols] = RotatedPiece(top=ncolors+2)
+    board[1, ncols+1] = RotatedPiece(left=ncolors+2)
+    board[2:nrows-1, ncols+1] .= RotatedPiece(left=ncolors+1)
+    board[nrows, ncols+1] = RotatedPiece(left=ncolors+2)
+    # State vector which holds the current candidate index for each search depth
+    backtracking_state = FixedSizeVector{Int}(undef, maxdepth)
+    fill!(backtracking_state, 1)
     depth = fixed_pieces + 1
     best_depth = fixed_pieces
     current_invalid_joins = 0
-    row, col, constraint, max_invalid_joins = rowcol[depth]
-    idx_range = index_table[board[row+1, col].top, board[row, col-1].right, constraint]
-
-    nodes = zeros(Int, maxdepth)
-    nodes[1:fixed_pieces] .= 1
-    solutions = 0
-
-    _print_progress(puzzle; clear=false)
-
+    pos = position_info[depth]
+    idx = index_table[board[pos.row+1, pos.col].top, board[pos.row, pos.col+1].left, pos.constraint_id]
+    nodes = 0
+    progress_bar = MiniProgressBar(max=maxdepth, header="Pieces", color=:cyan, current=best_depth, mode=:int)
     @inbounds while true
-        @label next
-        for idx in idx_range
-            candidate = candidates[idx]
-            if !available[candidate.number] continue end
-            if current_invalid_joins + candidate.invalid_joins > max_invalid_joins
-                # Piece candidates are sorted by number of invalid joins, i.e. all folling
-                # candidates are also not allowed
+        candidate = candidates[idx]
+        candidate_number = candidate.number
+        if iszero(candidate_number) || current_invalid_joins + candidate.invalid_joins > pos.max_invalid_joins
+            # Piece candidates are sorted by number of invalid joins, i.e. all following
+            # candidates are also not allowed
+            depth -= 1
+            if depth == fixed_pieces
                 break
             end
-            current_invalid_joins += candidate.invalid_joins
-            board[row, col] = candidate
-            nodes[depth] += 1
-            if depth > best_depth
-                best_depth = depth
-                for col = 1:ncols, row = 1:nrows
-                    piece = board[row, col+1]
-                    puzzle.board[row, col] = piece.number << 2 | piece.rotation
-                end
-                _print_progress(puzzle, sum(nodes))
-                if depth == maxdepth
-                    @info "Solution found after $(sum(nodes)) nodes"
-                    return
-                end
+            pos = position_info[depth]
+            piece = board[pos.row, pos.col]
+            available_pieces[piece.number] = true
+            current_invalid_joins -= piece.invalid_joins
+            idx = backtracking_state[depth]
+            continue
+        end
+        idx += 1
+        if !available_pieces[candidate_number]
+            continue
+        end
+        nodes += 1
+        backtracking_state[depth] = idx
+        board[pos.row, pos.col] = candidate
+        if depth > best_depth
+            for d = fixed_pieces+1:depth
+                pos = position_info[d]
+                piece = board[pos.row, pos.col]
+                puzzle.board[pos.row, pos.col] = piece.number << 2 | piece.rotation
             end
-            available[candidate.number] = false
-            idx_state[depth] = idx+1:idx_range.stop
-            invalid_joins[depth] = current_invalid_joins
-            depth += 1
-            row, col, constraint, max_invalid_joins = rowcol[depth]
-            idx_range = index_table[board[row+1, col].top, board[row, col-1].right, constraint]
-            @goto next
+            if depth == maxdepth
+                break
+            end
+            best_depth = depth
+            progress_bar.current = depth
+            show_progress(stdout, progress_bar)
+            continue
         end
-        depth -= 1
-        if depth == fixed_pieces
-            @warn "Search finished with no valid solution found after $(sum(nodes)) nodes"
-            return
-        end
-        row, col = rowcol[depth]
-        available[board[row, col].number] = true
-        idx_range = idx_state[depth]
-        current_invalid_joins = invalid_joins[depth]
+        available_pieces[candidate_number] = false
+        current_invalid_joins += candidate.invalid_joins
+        depth += 1
+        pos = position_info[depth]
+        idx = index_table[board[pos.row+1, pos.col].top, board[pos.row, pos.col+1].left, pos.constraint_id]
+    end
+    end_progress(stdout, progress_bar)
+    if depth == maxdepth
+        @info "Solution found after $nodes nodes"
+    else
+        @warn "Search finished with no valid solution found after $nodes nodes"
     end
 end
 
 
 ############################################################################################
-
-
-# Represents a pre-rotated piece candidate for the lookup table
-@kwdef struct RotatedPiece
-    number::Int = 0        # Piece number
-    rotation::Int = 0      # Quarter-rotations in clockwise direction
-    top::UInt8 = 0         # Color number of the top side
-    left::UInt8 = 0        # Color number of the left side
-    invalid_joins::Int = 0 # Number of mismatched edges (bottom and right sides): 0 or 1 or 2
-end
-
-Broadcast.broadcastable(x::RotatedPiece) = Ref(x)
 
 
 """
@@ -303,13 +190,13 @@ end
 
 function solve!(puzzle::Eternity2Puzzle, solver::ExhaustiveBacktrackingSearch)
     nrows, ncols = size(puzzle)
-    max_score = 2 * nrows * ncols - nrows - ncols  # Total number of joins on the board
-    @assert solver.score >= 0 "Invalid score $(solver.score), must not be negative"
-    @assert solver.score <= max_score "Invalid score $(solver.score), maximum possible score for this puzzle is $max_score"
-    max_invalid_joins = solver.score == 0 ? 0 : max_score - solver.score
     npieces = size(puzzle.pieces, 1)
     @assert npieces >= nrows * ncols "Number of pieces is incompatible with the board dimensions"
+    max_score = 2 * nrows * ncols - nrows - ncols  # Total number of joins on the board
+    @assert solver.score >= 0 "Invalid score $(solver.score)"
+    @assert solver.score <= max_score "Invalid score $(solver.score), highest possible score for this puzzle is $max_score"
     maxdepth = nrows * ncols
+    max_invalid_joins = solver.score == 0 ? 0 : max_score - solver.score
     pieces, frame_colors_range, inner_colors_range = remap_piece_colors(puzzle)
     frame_colors = length(frame_colors_range)
     inner_colors = length(inner_colors_range)
@@ -324,7 +211,7 @@ function solve!(puzzle::Eternity2Puzzle, solver::ExhaustiveBacktrackingSearch)
     available_pieces = FixedSizeVector{Bool}(undef, npieces)
     fill!(available_pieces, true)
     available_pieces[filter(!iszero, puzzle.board .>> 2)] .= false
-    square_info, candidates, index_table = _prepare_candidates_table_with_constraints(puzzle, max_invalid_joins)
+    position_info, candidates, index_table = _prepare_candidates_table_with_constraints(puzzle, ones(Int, max_invalid_joins); exhaustive_search=true)
     # Prepare board with pre-placed pieces and with an additional row/column at the bottom
     # and right sides for the constraints of the frame pieces
     board = FixedSizeMatrix{RotatedPiece}(undef, nrows+1, ncols+1)
@@ -347,11 +234,11 @@ function solve!(puzzle::Eternity2Puzzle, solver::ExhaustiveBacktrackingSearch)
     fill!(backtracking_state, 1)
     depth = fixed_pieces + 1
     current_invalid_joins = 0
-    row, col, constraint_id = square_info[depth]
-    idx = index_table[board[row+1, col].top, board[row, col+1].left, constraint_id]
+    pos = position_info[depth]
+    idx = index_table[board[pos.row+1, pos.col].top, board[pos.row, pos.col+1].left, pos.constraint_id]
     nodes = zeros(Int, maxdepth)
     nodes[1:fixed_pieces] .= 1
-    progress_bar = MiniProgressBar(max=1000, header="Progress", color=:cyan)
+    progress_bar = MiniProgressBar(max=PROGRESS_BAR_MAX, header="Progress", color=:cyan)
     @inbounds while true
         candidate = candidates[idx]
         candidate_number = candidate.number
@@ -362,8 +249,8 @@ function solve!(puzzle::Eternity2Puzzle, solver::ExhaustiveBacktrackingSearch)
             if depth == fixed_pieces
                 break
             end
-            row, col, constraint_id = square_info[depth]
-            piece = board[row, col]
+            pos = position_info[depth]
+            piece = board[pos.row, pos.col]
             available_pieces[piece.number] = true
             current_invalid_joins -= piece.invalid_joins
             idx = backtracking_state[depth]
@@ -376,194 +263,21 @@ function solve!(puzzle::Eternity2Puzzle, solver::ExhaustiveBacktrackingSearch)
         nodes[depth] += 1
         backtracking_state[depth] = idx
         if depth == maxdepth
-            update_progress!(progress_bar, candidates, backtracking_state)
+            progress_bar.current = floor(Int, PROGRESS_BAR_MAX * estimate_progress(candidates, backtracking_state))
+            show_progress(stdout, progress_bar)
             continue
         end
-        board[row, col] = candidate
+        board[pos.row, pos.col] = candidate
         available_pieces[candidate_number] = false
         current_invalid_joins += candidate.invalid_joins
         depth += 1
-        row, col, constraint_id = square_info[depth]
-        idx = index_table[board[row+1, col].top, board[row, col+1].left, constraint_id]
+        pos = position_info[depth]
+        idx = index_table[board[pos.row+1, pos.col].top, board[pos.row, pos.col+1].left, pos.constraint_id]
     end
     end_progress(stdout, progress_bar)
     @info "Search finished with $(nodes[maxdepth]) solutions after $(sum(nodes)) nodes"
     @info "Nodes per depth" nodes=Tuple(nodes)
     @info "Nodes (cumulated sum)" nodes=Tuple(cumsum(nodes))
-end
-
-
-function _prepare_candidates_table_with_constraints(puzzle::Eternity2Puzzle, max_invalid_joins::Int)
-    nrows, ncols = size(puzzle)
-    pieces, frame_colors_range, inner_colors_range = remap_piece_colors(puzzle)
-    frame_colors = length(frame_colors_range)
-    inner_colors = length(inner_colors_range)
-    ncolors = frame_colors + inner_colors
-    square_info = FixedSizeVector{NTuple{3, Int}}(undef, nrows * ncols)
-    depth = count(!iszero, puzzle.board) + 1
-    # Handle constraints from pre-placed pieces on adjacent squares
-    constraints = NTuple{2, UInt8}[(0x00, 0x00)]
-    # Search order: rowscan starting from the bottom-right corner
-    for row = nrows:-1:1, col = ncols:-1:1
-        # Skip squares with pre-placed pieces
-        if !iszero(puzzle.board[row, col])
-            continue
-        end
-        # By convention color 0 means no constraint (adjacent square is empty)
-        top_edge_color = 0x00
-        left_edge_color = 0x00
-        if row > 1
-            # Constraint for the top edge
-            piece, rotation = puzzle[row-1, col]
-            if !iszero(piece)
-                top_edge_color = pieces[piece, mod1(1 - rotation, 4)]
-            end
-        end
-        if col > 1
-            # Constraint for the left edge
-            piece, rotation = puzzle[row, col-1]
-            if !iszero(piece)
-                left_edge_color = pieces[piece, 4-rotation]
-            end
-        end
-        constraint = (top_edge_color, left_edge_color)
-        constraint_id = findfirst(isequal(constraint), constraints)
-        if isnothing(constraint_id)
-            push!(constraints, constraint)
-            constraint_id = length(constraints)
-        end
-        square_info[depth] = (row, col, constraint_id)
-        depth += 1
-    end
-    nconstraints = length(constraints)
-    # Generate table of piece candidates for each combination of bottom/right edge color and constraint ID
-    fixed_pieces = filter(!iszero, puzzle.board .>> 2)
-    candidates_table = [RotatedPiece[] for _ in 1:ncolors+2, _ in 1:ncolors+2, _ in 1:nconstraints]
-    for (piece, piece_colors) in enumerate(eachrow(pieces))
-        if piece in fixed_pieces
-            continue
-        end
-        for rotation = 0:3
-            bottom, left, top, right = circshift(piece_colors, rotation)
-            for (constraint_id, (t, l)) in enumerate(constraints)
-                # Check whether piece candidate satisfies the constraints from adjacent pre-placed pieces
-                violated_constraints = (top != t != 0) + (left != l != 0)
-                if violated_constraints == 0
-                    # Piece candidates with 0 invalid joins
-                    push!(candidates_table[bottom, right, constraint_id], RotatedPiece(piece, rotation, top, left, 0))
-                    if max_invalid_joins > 0
-                        # Piece candidates with 1 invalid join
-                        if bottom in inner_colors_range  # No invalid joins between frame pieces allowed
-                            for b in inner_colors_range
-                                if b == bottom
-                                    continue
-                                end
-                                push!(candidates_table[b, right, constraint_id], RotatedPiece(piece, rotation, top, left, 1))
-                            end
-                        end
-                        if right in inner_colors_range  # No invalid joins between frame pieces allowed
-                            for r in inner_colors_range
-                                if r == right
-                                    continue
-                                end
-                                push!(candidates_table[bottom, r, constraint_id], RotatedPiece(piece, rotation, top, left, 1))
-                            end
-                        end
-                        # Piece candidates with 2 invalid joins
-                        if max_invalid_joins > 1 && bottom in inner_colors_range && right in inner_colors_range
-                            for b in inner_colors_range, r in inner_colors_range
-                                if b == bottom || r == right
-                                    continue
-                                end
-                                push!(candidates_table[b, r, constraint_id], RotatedPiece(piece, rotation, top, left, 2))
-                            end
-                        end
-                    end
-                elseif max_invalid_joins > 0
-                    if violated_constraints == 1
-                        push!(candidates_table[bottom, right, constraint_id], RotatedPiece(piece, rotation, top, left, 1))
-                        if bottom in inner_colors_range
-                            for b in inner_colors_range
-                                if b == bottom
-                                    continue
-                                end
-                                push!(candidates_table[b, right, constraint_id], RotatedPiece(piece, rotation, top, left, 2))
-                            end
-                        end
-                        if right in inner_colors_range
-                            for r in inner_colors_range
-                                if r == right
-                                    continue
-                                end
-                                push!(candidates_table[bottom, r, constraint_id], RotatedPiece(piece, rotation, top, left, 2))
-                            end
-                        end
-                    elseif max_invalid_joins > 1
-                        push!(candidates_table[bottom, right, constraint_id], RotatedPiece(piece, rotation, top, left, 2))
-                        if max_invalid_joins > 2
-                            if bottom in inner_colors_range
-                                for b in inner_colors_range
-                                    if b == bottom
-                                        continue
-                                    end
-                                    push!(candidates_table[b, right, constraint_id], RotatedPiece(piece, rotation, top, left, 3))
-                                end
-                            end
-                            if right in inner_colors_range
-                                for r in inner_colors_range
-                                    if r == right
-                                        continue
-                                    end
-                                    push!(candidates_table[bottom, r, constraint_id], RotatedPiece(piece, rotation, top, left, 3))
-                                end
-                            end
-                            if max_invalid_joins > 3 && bottom in inner_colors_range && right in inner_colors_range
-                                for b in inner_colors_range, r in inner_colors_range
-                                    if b == bottom || r == right
-                                        continue
-                                    end
-                                    push!(candidates_table[b, r, constraint_id], RotatedPiece(piece, rotation, top, left, 4))
-                                end
-                            end
-                        end
-                    end
-                end
-            end
-        end
-    end
-    for idx in eachindex(IndexCartesian(), candidates_table)
-        selected_candidates = candidates_table[idx]
-        if length(selected_candidates) > 1
-            Random.shuffle!(selected_candidates)
-            if max_invalid_joins > 0
-                # Sort by number of invalid joins, in order to try better matching pieces first
-                sort!(selected_candidates; by=piece->piece.invalid_joins)
-            end
-        end
-    end
-    # Convert the lookup table into a flat array of piece candidates and another table which
-    # holds the indices into that array
-    maxindex = 1 + mapreduce(length, +, candidates_table) + mapreduce(!isempty, +, candidates_table)
-    candidates = FixedSizeVector{RotatedPiece}(undef, maxindex)
-    candidates[1] = RotatedPiece()
-    index_table = FixedSizeArray{Int}(undef, ncolors+2, ncolors+2, nconstraints)
-    idx = 2
-    for bottom = 1:ncolors+2, right = 1:ncolors+2, constraint_id = 1:nconstraints
-        matching_candidates = candidates_table[bottom, right, constraint_id]
-        if isempty(matching_candidates)
-            index_table[bottom, right, constraint_id] = 1
-        else
-            index_table[bottom, right, constraint_id] = idx
-            for candidate in matching_candidates
-                candidates[idx] = candidate
-                idx += 1
-            end
-            # Add a special marker to signalize the end of the candidates sequence for this square
-            candidates[idx] = RotatedPiece()
-            idx += 1
-        end
-    end
-    return square_info, candidates, index_table
 end
 
 
@@ -1286,23 +1000,32 @@ function solve!(
 end
 
 
-function update_progress!(
-    progress_bar::MiniProgressBar,
-    candidates::AbstractVector{RotatedPiece},
-    backtracking_state::AbstractVector{Int}
+"""
+Estimate progress of an exhaustive backtracking search, based on comparing the number of
+available piece candidates and the number of candidates that are already processed for each
+search depth. For simplicity the number of available candidates ignores whether a particular
+piece is already placed onto the board or not, i.e. the number of available candidates is
+overestimated for higher search depths, but this doesn't make a relevant difference for the
+accuracy.
+"""
+function estimate_progress(
+    candidates::AbstractVector{RotatedPiece}, backtracking_state::AbstractVector{Int}
 )
-    # Estimate backtracking progress based on the number of feasible and already checked
-    # piece candidates for each search depth.
     maxdepth = length(backtracking_state)
-    domain = ones(maxdepth)
-    checked = zeros(maxdepth)
+    # Initialize the number of piece candidates to 1, to account for pre-placed pieces on
+    # the board.
+    candidate_pieces = ones(maxdepth)
+    processed_pieces = zeros(maxdepth)
     for (depth, idx) in enumerate(backtracking_state)
+        # After placing a piece candidate in the backtracking loop the current index is
+        # incremented by 1 to point at the next candidate piece, so we need to decrement
+        # here first to get the index of the currently placed candidate piece.
         idx -= 1
         # Skip pre-placed pieces
         if iszero(idx)
             continue
         end
-        # Determine index range for current candidates
+        # Determine index range as the number of available candidate pieces for this depth
         min_idx = idx
         while !iszero(candidates[min_idx].number)
             min_idx -= 1
@@ -1312,11 +1035,187 @@ function update_progress!(
         while !iszero(candidates[max_idx].number)
             max_idx += 1
         end
-        domain[depth] = max_idx - min_idx
-        checked[depth] = idx - min_idx
+        candidate_pieces[depth] = max_idx - min_idx
+        processed_pieces[depth] = idx - min_idx
     end
-    progress_bar.current = floor(Int, 1000 * sum(checked[i] / prod(domain[j] for j = 1:i) for i = 1:maxdepth))
-    show_progress(stdout, progress_bar)
+    # Estimated progress as a ratio between 0 and 1
+    return sum(processed_pieces[depth] / prod(candidate_pieces[i] for i = 1:depth) for depth = 1:maxdepth)
+end
+
+
+function _prepare_candidates_table_with_constraints(puzzle::Eternity2Puzzle, slip_array::Vector{Int}; exhaustive_search::Bool = false)
+    nrows, ncols = size(puzzle)
+    max_invalid_joins = length(slip_array)
+    pieces, frame_colors_range, inner_colors_range = remap_piece_colors(puzzle)
+    frame_colors = length(frame_colors_range)
+    inner_colors = length(inner_colors_range)
+    ncolors = frame_colors + inner_colors
+    position_info = FixedSizeVector{PositionInfo}(undef, nrows * ncols)
+    depth = count(!iszero, puzzle.board) + 1
+    # Handle constraints from pre-placed pieces on adjacent squares
+    constraints = NTuple{2, UInt8}[(0x00, 0x00)]
+    # Search order: rowscan starting from the bottom-right corner
+    for row = nrows:-1:1, col = ncols:-1:1
+        # Skip squares with pre-placed pieces
+        if !iszero(puzzle.board[row, col])
+            continue
+        end
+        # By convention color 0 means no constraint (adjacent square is empty)
+        top_edge_color = 0x00
+        left_edge_color = 0x00
+        if row > 1
+            # Constraint for the top edge
+            piece, rotation = puzzle[row-1, col]
+            if !iszero(piece)
+                top_edge_color = pieces[piece, mod1(1 - rotation, 4)]
+            end
+        end
+        if col > 1
+            # Constraint for the left edge
+            piece, rotation = puzzle[row, col-1]
+            if !iszero(piece)
+                left_edge_color = pieces[piece, 4-rotation]
+            end
+        end
+        constraint = (top_edge_color, left_edge_color)
+        constraint_id = findfirst(isequal(constraint), constraints)
+        if isnothing(constraint_id)
+            push!(constraints, constraint)
+            constraint_id = length(constraints)
+        end
+        position_info[depth] = PositionInfo(row, col, constraint_id, count(<=(depth), slip_array))
+        depth += 1
+    end
+    nconstraints = length(constraints)
+    # Generate table of piece candidates for each combination of bottom/right edge color and constraint ID
+    fixed_pieces = filter(!iszero, puzzle.board .>> 2)
+    candidates_table = [RotatedPiece[] for _ in 1:ncolors+2, _ in 1:ncolors+2, _ in 1:nconstraints]
+    for (piece, piece_colors) in enumerate(eachrow(pieces))
+        if piece in fixed_pieces
+            continue
+        end
+        for rotation = 0:3
+            bottom, left, top, right = circshift(piece_colors, rotation)
+            for (constraint_id, (t, l)) in enumerate(constraints)
+                # Check whether piece candidate satisfies the constraints from adjacent pre-placed pieces
+                violated_constraints = (top != t != 0) + (left != l != 0)
+                if violated_constraints == 0
+                    # Piece candidates with 0 invalid joins
+                    push!(candidates_table[bottom, right, constraint_id], RotatedPiece(piece, rotation, top, left, 0))
+                    if max_invalid_joins > 0
+                        # Piece candidates with 1 invalid join
+                        if bottom in inner_colors_range  # No invalid joins between frame pieces allowed
+                            for b in inner_colors_range
+                                if b == bottom
+                                    continue
+                                end
+                                push!(candidates_table[b, right, constraint_id], RotatedPiece(piece, rotation, top, left, 1))
+                            end
+                        end
+                        if right in inner_colors_range  # No invalid joins between frame pieces allowed
+                            for r in inner_colors_range
+                                if r == right
+                                    continue
+                                end
+                                push!(candidates_table[bottom, r, constraint_id], RotatedPiece(piece, rotation, top, left, 1))
+                            end
+                        end
+                        # Piece candidates with 2 invalid joins
+                        if max_invalid_joins > 1 && bottom in inner_colors_range && right in inner_colors_range
+                            for b in inner_colors_range, r in inner_colors_range
+                                if b == bottom || r == right
+                                    continue
+                                end
+                                push!(candidates_table[b, r, constraint_id], RotatedPiece(piece, rotation, top, left, 2))
+                            end
+                        end
+                    end
+                elseif max_invalid_joins > 0
+                    if violated_constraints == 1
+                        push!(candidates_table[bottom, right, constraint_id], RotatedPiece(piece, rotation, top, left, 1))
+                        if bottom in inner_colors_range
+                            for b in inner_colors_range
+                                if b == bottom
+                                    continue
+                                end
+                                push!(candidates_table[b, right, constraint_id], RotatedPiece(piece, rotation, top, left, 2))
+                            end
+                        end
+                        if right in inner_colors_range
+                            for r in inner_colors_range
+                                if r == right
+                                    continue
+                                end
+                                push!(candidates_table[bottom, r, constraint_id], RotatedPiece(piece, rotation, top, left, 2))
+                            end
+                        end
+                    elseif max_invalid_joins > 1
+                        push!(candidates_table[bottom, right, constraint_id], RotatedPiece(piece, rotation, top, left, 2))
+                        if max_invalid_joins > 2
+                            if bottom in inner_colors_range
+                                for b in inner_colors_range
+                                    if b == bottom
+                                        continue
+                                    end
+                                    push!(candidates_table[b, right, constraint_id], RotatedPiece(piece, rotation, top, left, 3))
+                                end
+                            end
+                            if right in inner_colors_range
+                                for r in inner_colors_range
+                                    if r == right
+                                        continue
+                                    end
+                                    push!(candidates_table[bottom, r, constraint_id], RotatedPiece(piece, rotation, top, left, 3))
+                                end
+                            end
+                            if max_invalid_joins > 3 && bottom in inner_colors_range && right in inner_colors_range
+                                for b in inner_colors_range, r in inner_colors_range
+                                    if b == bottom || r == right
+                                        continue
+                                    end
+                                    push!(candidates_table[b, r, constraint_id], RotatedPiece(piece, rotation, top, left, 4))
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    # Convert the lookup table into a flat array of piece candidates and another table which
+    # holds the indices into that array
+    maxindex = 1 + mapreduce(length, +, candidates_table) + mapreduce(!isempty, +, candidates_table)
+    candidates = FixedSizeVector{RotatedPiece}(undef, maxindex)
+    candidates[1] = RotatedPiece()
+    index_table = FixedSizeArray{Int}(undef, ncolors+2, ncolors+2, nconstraints)
+    idx = 2
+    for bottom = 1:ncolors+2, right = 1:ncolors+2, constraint_id = 1:nconstraints
+        matching_candidates = candidates_table[bottom, right, constraint_id]
+        if isempty(matching_candidates)
+            index_table[bottom, right, constraint_id] = 1
+        else
+            index_table[bottom, right, constraint_id] = idx
+            if length(matching_candidates) > 1
+                Random.shuffle!(matching_candidates)
+                # Sort by number of invalid joins, so that during the backtracking search
+                # better matching pieces are tried first
+                sort!(matching_candidates; by=piece->piece.invalid_joins)
+            end
+            for candidate in matching_candidates
+                # Possibly filter out different rotations of rotationally symmetric
+                # individual piece candidates
+                if !exhaustive_search && candidate.top == bottom && candidate.left == right && candidate.rotation > ifelse(bottom == right, 0, 1)
+                    continue
+                end
+                candidates[idx] = candidate
+                idx += 1
+            end
+            # Add a special marker to signalize the end of the candidates sequence for this square
+            candidates[idx] = RotatedPiece()
+            idx += 1
+        end
+    end
+    return position_info, candidates, index_table
 end
 
 
