@@ -1091,92 +1091,43 @@ function _prepare_candidates_table_with_constraints(puzzle::Eternity2Puzzle, sli
     fixed_pieces = filter(!iszero, puzzle.board .>> 2)
     candidates_table = [RotatedPiece[] for _ in 1:ncolors+2, _ in 1:ncolors+2, _ in 1:nconstraints]
     for (piece, piece_colors) in enumerate(eachrow(pieces))
-        if piece in fixed_pieces
+        if piece in fixed_pieces  # Don't consider pieces which are already pre-placed on the board
             continue
         end
         for rotation = 0:3
             bottom, left, top, right = circshift(piece_colors, rotation)
             for (constraint_id, (t, l)) in enumerate(constraints)
-                # Check whether piece candidate satisfies the constraints from adjacent pre-placed pieces
-                violated_constraints = (top != t != 0) + (left != l != 0)
-                if violated_constraints == 0
-                    # Piece candidates with 0 invalid joins
-                    push!(candidates_table[bottom, right, constraint_id], RotatedPiece(piece, rotation, top, left, 0))
-                    if max_invalid_joins > 0
-                        # Piece candidates with 1 invalid join
-                        if bottom in inner_colors_range  # No invalid joins between frame pieces allowed
-                            for b in inner_colors_range
-                                if b == bottom
-                                    continue
-                                end
-                                push!(candidates_table[b, right, constraint_id], RotatedPiece(piece, rotation, top, left, 1))
-                            end
-                        end
-                        if right in inner_colors_range  # No invalid joins between frame pieces allowed
-                            for r in inner_colors_range
-                                if r == right
-                                    continue
-                                end
-                                push!(candidates_table[bottom, r, constraint_id], RotatedPiece(piece, rotation, top, left, 1))
-                            end
-                        end
-                        # Piece candidates with 2 invalid joins
-                        if max_invalid_joins > 1 && bottom in inner_colors_range && right in inner_colors_range
-                            for b in inner_colors_range, r in inner_colors_range
-                                if b == bottom || r == right
-                                    continue
-                                end
-                                push!(candidates_table[b, r, constraint_id], RotatedPiece(piece, rotation, top, left, 2))
-                            end
-                        end
+                # Edge colors between frame pieces must always match exactly
+                if t in frame_colors && top != t || l in frame_colors && left != l
+                    continue
+                end
+                # Number of invalid joins from violating the constraints of adjacent pre-placed pieces
+                invalid_joins = (top != t != 0) + (left != l != 0)
+                if invalid_joins > max_invalid_joins
+                    continue
+                end
+                push!(candidates_table[bottom, right, constraint_id], RotatedPiece(piece, rotation, top, left, invalid_joins))
+                if invalid_joins + 1 > max_invalid_joins
+                    continue
+                end
+                # Piece candidates with 1 additional invalid join
+                if bottom in inner_colors_range
+                    for b in filter(!=(bottom), inner_colors_range)
+                        push!(candidates_table[b, right, constraint_id], RotatedPiece(piece, rotation, top, left, invalid_joins+1))
                     end
-                elseif max_invalid_joins > 0
-                    if violated_constraints == 1
-                        push!(candidates_table[bottom, right, constraint_id], RotatedPiece(piece, rotation, top, left, 1))
-                        if bottom in inner_colors_range
-                            for b in inner_colors_range
-                                if b == bottom
-                                    continue
-                                end
-                                push!(candidates_table[b, right, constraint_id], RotatedPiece(piece, rotation, top, left, 2))
-                            end
-                        end
-                        if right in inner_colors_range
-                            for r in inner_colors_range
-                                if r == right
-                                    continue
-                                end
-                                push!(candidates_table[bottom, r, constraint_id], RotatedPiece(piece, rotation, top, left, 2))
-                            end
-                        end
-                    elseif max_invalid_joins > 1
-                        push!(candidates_table[bottom, right, constraint_id], RotatedPiece(piece, rotation, top, left, 2))
-                        if max_invalid_joins > 2
-                            if bottom in inner_colors_range
-                                for b in inner_colors_range
-                                    if b == bottom
-                                        continue
-                                    end
-                                    push!(candidates_table[b, right, constraint_id], RotatedPiece(piece, rotation, top, left, 3))
-                                end
-                            end
-                            if right in inner_colors_range
-                                for r in inner_colors_range
-                                    if r == right
-                                        continue
-                                    end
-                                    push!(candidates_table[bottom, r, constraint_id], RotatedPiece(piece, rotation, top, left, 3))
-                                end
-                            end
-                            if max_invalid_joins > 3 && bottom in inner_colors_range && right in inner_colors_range
-                                for b in inner_colors_range, r in inner_colors_range
-                                    if b == bottom || r == right
-                                        continue
-                                    end
-                                    push!(candidates_table[b, r, constraint_id], RotatedPiece(piece, rotation, top, left, 4))
-                                end
-                            end
-                        end
+                end
+                if right in inner_colors_range
+                    for r in filter(!=(right), inner_colors_range)
+                        push!(candidates_table[bottom, r, constraint_id], RotatedPiece(piece, rotation, top, left, invalid_joins+1))
+                    end
+                end
+                if invalid_joins + 2 > max_invalid_joins
+                    continue
+                end
+                # Piece candidates with 2 additional invalid joins
+                if bottom in inner_colors_range && right in inner_colors_range
+                    for b in filter(!=(bottom), inner_colors_range), r in filter(!=(right), inner_colors_range)
+                        push!(candidates_table[b, r, constraint_id], RotatedPiece(piece, rotation, top, left, invalid_joins+2))
                     end
                 end
             end
