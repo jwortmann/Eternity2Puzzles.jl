@@ -88,8 +88,8 @@ end
     puzzle = Eternity2Puzzle(starter_piece=false)
     @test round(Int, estimate_solutions(puzzle)) == 11526580
 
-    # Predicted number of solutions with the starter-piece and the 4 hint pieces (rounded up,
-    # because there is at least 1 solution which was used to generate the hint pieces)
+    # Predicted number of solutions with the starter-piece and the 4 hint pieces
+    # (actually there is at least one solution which was used to generate the pieces)
     puzzle = Eternity2Puzzle(hint_pieces=true)
-    @test ceil(Int, estimate_solutions(puzzle)) == 1
+    @test round(Int, estimate_solutions(puzzle)) == 0
 end

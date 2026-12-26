@@ -303,7 +303,7 @@ function solve!(puzzle::Eternity2Puzzle, solver::E2BacktrackingSearch)
     @assert nrows == ncols == 16 "Incompatible board size"
     @assert npieces == 256 "Wrong number of pieces"
     @assert puzzle["I8"] == (139, 2) "Mandatory starter-piece not on square I8"
-    @assert 450 <= solver.target_score <= 478 "Target score must be between 450 and 478"
+    @assert 460 <= solver.target_score <= 478 "Target score must be between 460 and 478"
 
     maximum_score = 480  # 2 * nrows * ncols - nrows - ncols
 

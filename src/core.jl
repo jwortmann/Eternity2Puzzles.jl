@@ -599,10 +599,12 @@ perm(n, k) = prod(n-k+1:n; init=Float128(1.0))
 # Number of k-combinations of n (as Float128); comb(n, k) = n!/(k!(n-k)!)
 comb(n, k) = prod((n+1-i)/i for i = 1:min(k, n-k); init=Float128(1.0))
 
+# Estimated nodes per search depth for a backtracking algorithm
 function _estimate_backtracking_nodes(
     puzzle::Eternity2Puzzle, path::Vector{String}, slip_array::Vector{Int}, verbose::Bool
 )
     nrows, ncols = size(puzzle.board)
+    nsquares = nrows * ncols
     max_errors = length(slip_array)
 
     @assert is_valid_search_path(puzzle, path) "Invalid search path"
@@ -671,9 +673,9 @@ function _estimate_backtracking_nodes(
 
     @origin (joins => 0, P => 0, C => 0, Vb => 0, pb => 0, Vm => 0, pm => 0, Wm => 0) begin
         # joins(p) = Number of completed (valid or invalid) inner joins after p placed pieces
-        joins = zeros(Int, nrows*ncols+1)
+        joins = zeros(Int, nsquares+1)
 
-        for placed_pieces = 1:nrows*ncols
+        for placed_pieces = 1:nsquares
             row, col = _parse_position(path[placed_pieces])
             board[row, col] = placed_pieces
             joins[placed_pieces] = _count_joins(board)[2]
@@ -732,19 +734,17 @@ function _estimate_backtracking_nodes(
         end
 
         # Wm(p, i) = Number of ways to arrange exactly i invalid inner joins after p placed pieces
-        Wm = zeros(Float128, nrows*ncols+1, max_errors+1)
+        Wm = zeros(Float128, nsquares+1, max_errors+1)
         Wm[:, 0] .= 1.0
         for i = 1:max_errors
             d = slip_array[i]
-            for p = d:nrows*ncols
+            for p = d:nsquares
                 Wm[p, i] = sum(Wm[d-1, k] * C[joins[p]-joins[d-1], i-k] for k = 0:i-1)
             end
         end
 
-        estimated_solutions::Float128 = 1.0
-        cumulative_sum::Float128 = 0.0
-
-        for placed_pieces = 1:nrows*ncols
+        nodes = ones(Float128, nsquares)
+        for placed_pieces = 1:nsquares
             square = path[placed_pieces]
             row, col = _parse_position(square)
             board[row, col] = placed_pieces
@@ -761,20 +761,19 @@ function _estimate_backtracking_nodes(
                 # Number of piece configurations including 4 orientations for the inner pieces
                 piece_configurations = perm(Cp, c) * perm(Ep, e) * perm(Ip, i) * 4.0^i
                 # Initial version that only estimates the number of exact solutions, i.e. `slip_array` parameter is ignored
-                # estimated_solutions = piece_configurations * pb[b] * pm[m, m]
+                # nodes[placed_pieces] = piece_configurations * pb[b] * pm[m, m]
                 # Enhanced version that considers up to `max_errors` invalid inner joins, but doesn't support restrictions about where on the board these invalid joins can occur, i.e. they can be anywhere
-                # estimated_solutions = piece_configurations * pb[b] * sum(pm[m, v] * C[m, v] for v = max(m-max_errors, 0):m)
+                # nodes[placed_pieces] = piece_configurations * pb[b] * sum(pm[m, v] * C[m, v] for v = max(m-max_errors, 0):m)
                 # Enhanced version that supports to specify the exact search depths for another allowed invalid join via `slip_array` parameter
-                estimated_solutions = piece_configurations * pb[b] * sum(pm[m, m-k] * Wm[placed_pieces, k] for k = 0:min(max_errors, m))
+                nodes[placed_pieces] = piece_configurations * pb[b] * sum(pm[m, m-k] * Wm[placed_pieces, k] for k = 0:min(max_errors, m))
             end
-            cumulative_sum += estimated_solutions
             if verbose
-                @printf "%3i  %-3s  %.5e  %.5e\n" placed_pieces square estimated_solutions cumulative_sum
+                @printf "%3i  %-3s  %.5e  %.5e\n" placed_pieces square nodes[placed_pieces] sum(nodes[1:placed_pieces])
             end
         end
     end
 
-    return estimated_solutions, cumulative_sum
+    return nodes
 end
 
 """
@@ -829,9 +828,10 @@ function estimate_solutions(puzzle::Eternity2Puzzle, score::Int = 0)
     end
     # The search path is not relevant for the number of solutions, so we can use any path here
     path = generate_search_path(puzzle, :rowscan)
-    # A slip array with all entries being 1 means that invalid joins can be anywhere on the board
-    slip_array = ones(Int, max_score - score)
-    return Float64(_estimate_backtracking_nodes(puzzle, path, slip_array, false)[1])
+    fixed_pieces = count(!iszero, puzzle.board)
+    # All invalid joins can be anywhere on the board (between inner edges)
+    slip_array = ones(Int, max_score - score) * fixed_pieces
+    return Float64(last(_estimate_backtracking_nodes(puzzle, path, slip_array, false)))
 end
 
 """
@@ -883,11 +883,11 @@ julia> estimate_search_tree(puzzle)
 ```
 """
 function estimate_search_tree(puzzle::Eternity2Puzzle, path::Vector{String}, slip_array::Vector{Int} = Int[]; verbose=false)
-    return Float64(_estimate_backtracking_nodes(puzzle, path, slip_array, verbose)[2])
+    return Float64(sum(_estimate_backtracking_nodes(puzzle, path, slip_array, verbose)))
 end
 
 function estimate_search_tree(puzzle::Eternity2Puzzle, path::Symbol = :rowscan, slip_array::Vector{Int} = Int[]; verbose=false)
-    return Float64(_estimate_backtracking_nodes(puzzle, generate_search_path(puzzle, path), slip_array, verbose)[2])
+    return estimate_search_tree(puzzle, generate_search_path(puzzle, path), slip_array; verbose=verbose)
 end
 
 # Numbers of corner, edge and inner pieces on the board
