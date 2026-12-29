@@ -428,47 +428,49 @@ function _get_pieces(filename::AbstractString)
 end
 
 
-function _load(filename::AbstractString)
-    endswith(filename, ".et2") || throw(ArgumentError("Unsupported file format"))
-    if !isabspath(filename)
-        filename = abspath(pwd(), filename)
-    end
-    isfile(filename) || throw(ArgumentError("File not found: $filename"))
-    parsed = DelimitedFiles.readdlm(filename, String)::Matrix{String}
-    nrows, ncols = size(parsed)
-    npieces = nrows * ncols
-    board = zeros(UInt16, nrows, ncols)
-    pieces = UInt16[]
-    for col = 1:ncols, row = 1:nrows
-        parsed[row, col] == "---/-" && continue
-        values = split(parsed[row, col], "/")
-        piece = parse(UInt16, values[1])
-        rotation = parse(UInt16, values[2])
-        piece in 0:npieces || error("Invalid piece number $piece at row $row, column $col")
-        rotation in 0:3 || error("Invalid rotation $rotation at row $row, column $col")
-        piece in pieces && error("Board contains duplicate piece number $piece")
-        push!(pieces, piece)
-        board[row, col] = piece << 2 | rotation
-    end
-    return board
-end
-
-
 """
     load!(puzzle::Eternity2Puzzle, filename::AbstractString)
 
-Load the pieces on the board from a file in `.et2` format.
+Load the pieces on the board from a file.
 
 The board dimensions of the given `Eternity2Puzzle` must be compatible with the numbers of
-rows and columns in the input file.
+rows and columns specified in the input file.
 
 See also [`save`](@ref).
 """
 function load!(puzzle::Eternity2Puzzle, filename::AbstractString)
-    board = _load(filename)
-    @assert size(puzzle) == size(board) "Incompatible board dimensions"
-    puzzle.board[:, :] = board
-    nothing
+    if !isfile(filename)
+        throw(ArgumentError("File not found: $filename"))
+    end
+    # There are two different format conventions to represent the pieces on the board;
+    # (A) Space-delimited values in the format `P/R`, where P is the piece number and R is
+    #     the rotation for each board square. The numbers of rows and columns in this format
+    #     are identical to the numbers of rows and columns of the puzzle board.
+    # (B) A header line, which specifies the number of rows and columns of the board,
+    #     followed by N lines with three space-delimited numbers, which represent the
+    #     zero-based row index, column index, and rotation for each of the N pieces, and in order of
+    #     the piece numbers.
+    first_line = split(readline(filename))
+    if length(first_line) == 2
+        # Format (A)
+        nrows, ncols = parse.(Int, first_line)
+        @assert size(puzzle.board) == (nrows, ncols) "Incompatible board dimensions"
+        for (piece, (row, col, rotation)) in enumerate(eachrow(DelimitedFiles.readdlm(filename, Int, skipstart=1)))
+            rotation = mod(rotation - 1, 4)  # Rotations seem to be off by 1 in the solution files
+            puzzle[row+1, col+1] = (piece, rotation)
+        end
+    else
+        # Format (B)
+        parsed = DelimitedFiles.readdlm(filename, String)::Matrix{String}
+        nrows, ncols = size(parsed)
+        @assert size(puzzle.board) == (nrows, ncols) "Incompatible board dimensions"
+        for col = 1:ncols, row = 1:nrows
+            val = parsed[row, col]
+            piece, rotation = val == "---/-" ? (0, 0) : parse.(Int, split(val, "/"))
+            puzzle[row, col] = (piece, rotation)
+        end
+    end
+    return nothing
 end
 
 
@@ -483,7 +485,7 @@ function save(puzzle::Eternity2Puzzle, filename::AbstractString)
     open(filename, "w") do file
         write(file, join([join([iszero(val) ? " ---/-" : "$(lpad(val >> 2, 4))/$(val & 3)" for val in row]) for row in eachrow(puzzle.board)], "\n"))
     end
-    nothing
+    return nothing
 end
 
 
@@ -497,7 +499,7 @@ function reset!(puzzle::Eternity2Puzzle; starter_piece::Bool = true)
     if starter_piece && size(puzzle.board) == (16, 16)
         puzzle.board[9, 8] = 139 << 2 | 2
     end
-    puzzle
+    return puzzle
 end
 
 
