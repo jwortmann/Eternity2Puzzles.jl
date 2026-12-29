@@ -601,9 +601,56 @@ perm(n, k) = prod(n-k+1:n; init=Float128(1.0))
 # Number of k-combinations of n (as Float128); comb(n, k) = n!/(k!(n-k)!)
 comb(n, k) = prod((n+1-i)/i for i = 1:min(k, n-k); init=Float128(1.0))
 
-# Estimated nodes per search depth for a backtracking algorithm
-function _estimate_backtracking_nodes(
-    puzzle::Eternity2Puzzle, path::Vector{String}, slip_array::Vector{Int}, verbose::Bool
+
+"""
+    estimate_search_tree(puzzle::Eternity2Puzzle) -> Vector{Float64}
+    estimate_search_tree(puzzle::Eternity2Puzzle, path::Vector{String}, slip_array::Vector{Int}) -> Vector{Float64}
+
+Estimate the number of nodes for each depth in the search tree of an exhaustive search using
+a backtracking algorithm to find all solutions for the given [`Eternity2Puzzle`](@ref).
+The estimated nodes at the final search depth is equivalent to the expected number of
+solutions, and the sum of the nodes over all depths represents the total number of nodes
+that the backtracking algorithm has to visit in order to explore the entire search tree.
+The ratio between the number of solutions and total number of nodes can be a measure for the
+difficulty of the puzzle.
+
+The search path (placement order for the pieces) can be given as an optional `path` argument
+of type `Vector{String}`, containing all board positions using their row and column
+identifiers, for example `["I8", "A1", "A2", "B1", ...]`. Hereby it is required that each
+board position occurs exactly once, and that the positions of pre-placed pieces are at the
+start of the list. Alternatively, the search path can also be given as one of the predefined
+symbols `:rowscan` (fill row by row, starting from the bottom left corner), `:colscan`
+(fill column by column, starting from the bottom left corner), or `:spiral_in` (in clockwise
+direction, starting from the top-left corner). Note that the particular search path is not
+relevant for the number of solutions, but it can have a significant influence on the search
+tree size.
+
+Another optional argument `slip_array` can be given to estimate the search tree size when a
+certain number of invalid joins between the inner edges (i.e. between two inner pieces, or
+between one inner piece and one frame piece, but not between two frame pieces) is allowed.
+This means that a piece arrangement is considered to be valid even if not all of the inner
+joins match. Note that all of the frame joins between neighboring frame pieces still have to
+match exactly. The `slip_array` of type `Vector{Int}` must be a weakly increasing sequence,
+specifying the numbers of placed pieces at which another invalid join is allowed.
+For example the vector `[220, 230, 240]` means that at least the first 219 pieces have to be
+placed with all edges matching, at least 229 pieces have to be placed with no more than one
+invalid join, at least 239 pieces with no more than two invalid joins, and for the rest of
+the pieces there must be no more than three invalid joins in total.
+
+# Examples
+
+Estimate the total number of nodes that a backtracking algorithm has to visit for an
+exhaustive search of the Eternity II puzzle, using a row-by-row search path starting at the
+bottom-left corner:
+```julia-repl
+julia> puzzle = Eternity2Puzzle();
+
+julia> sum(estimate_search_tree(puzzle))
+1.3650311114131467e47
+```
+"""
+function estimate_search_tree(
+    puzzle::Eternity2Puzzle, path::Vector{String}, slip_array::Vector{Int} = Int[]
 )
     nrows, ncols = size(puzzle.board)
     nsquares = nrows * ncols
@@ -745,7 +792,7 @@ function _estimate_backtracking_nodes(
             end
         end
 
-        nodes = ones(Float128, nsquares)
+        nodes = ones(Float64, nsquares)
         for placed_pieces = 1:nsquares
             square = path[placed_pieces]
             row, col = _parse_position(square)
@@ -769,18 +816,20 @@ function _estimate_backtracking_nodes(
                 # Enhanced version that supports to specify the exact search depths for another allowed invalid join via `slip_array` parameter
                 nodes[placed_pieces] = piece_configurations * pb[b] * sum(pm[m, m-k] * Wm[placed_pieces, k] for k = 0:min(max_errors, m))
             end
-            if verbose
-                @printf "%3i  %-3s  %.5e  %.5e\n" placed_pieces square nodes[placed_pieces] sum(nodes[1:placed_pieces])
-            end
         end
     end
 
     return nodes
 end
 
+function estimate_search_tree(puzzle::Eternity2Puzzle, path::Symbol = :rowscan, slip_array::Vector{Int} = Int[])
+    return estimate_search_tree(puzzle, generate_search_path(puzzle, path), slip_array)
+end
+
+
 """
-    estimate_solutions(puzzle::Eternity2Puzzle)
-    estimate_solutions(puzzle::Eternity2Puzzle, score::Int)
+    estimate_solutions(puzzle::Eternity2Puzzle) -> Float64
+    estimate_solutions(puzzle::Eternity2Puzzle, score::Int) -> Float64
 
 Estimate the number of solutions for a given [`Eternity2Puzzle`](@ref), based on an extended
 version of the probability model for edge matching puzzles developed by Brendan Owen.
@@ -821,76 +870,19 @@ julia> estimate_solutions(puzzle, 470)
 - <https://groups.io/g/eternity2/message/5209>
 - <https://groups.io/g/eternity2/message/6408>
 """
-function estimate_solutions(puzzle::Eternity2Puzzle, score::Int = 0)
+function estimate_solutions(puzzle::Eternity2Puzzle)
+    return last(estimate_search_tree(puzzle))
+end
+
+function estimate_solutions(puzzle::Eternity2Puzzle, score::Int)
     nrows, ncols = size(puzzle.board)
-    max_score = 2 * nrows * ncols - nrows - ncols  # Total number of joins on the board
-    @assert 0 <= score <= max_score "Invalid score $score"
-    if score == 0
-        score = max_score
-    end
-    # The search path is not relevant for the number of solutions, so we can use any path here
-    path = generate_search_path(puzzle, :rowscan)
+    max_score = 2 * nrows * ncols - nrows - ncols
+    @assert score <= max_score "Invalid score $score"
     fixed_pieces = count(!iszero, puzzle.board)
-    # All invalid joins can be anywhere on the board (between inner edges)
     slip_array = ones(Int, max_score - score) * fixed_pieces
-    return Float64(last(_estimate_backtracking_nodes(puzzle, path, slip_array, false)))
+    return last(estimate_search_tree(puzzle, :rowscan, slip_array))
 end
 
-"""
-    estimate_search_tree(puzzle::Eternity2Puzzle)
-    estimate_search_tree(puzzle::Eternity2Puzzle, path::Vector{String}, slip_array::Vector{Int}; verbose::Bool = false)
-
-Estimate the total number of nodes in the search tree of an exhaustive search using a
-backtracking algorithm to find all solutions for the given [`Eternity2Puzzle`](@ref).
-
-The search path (placement order for the pieces) can be given as an optional `path` argument
-of type `Vector{String}`, containing all board positions using their row and column
-identifiers, for example `["I8", "A1", "A2", "B1", ...]`. Hereby it is required that each
-board position occurs exactly once, and that the positions of pre-placed pieces are at the
-start of the list. Alternatively, the search path can also be given as one of the predefined
-symbols `:rowscan` (fill row by row, starting from the bottom left corner), `:colscan`
-(fill column by column, starting from the bottom left corner), or `:spiral_in` (in clockwise
-direction, starting from the top-left corner). The search path can have a significant
-influence on the search tree size.
-
-Another optional argument `slip_array` can be given to estimate the search tree size when a
-certain number of invalid joins between the inner edges (i.e. between two inner pieces, or
-between one inner piece and one frame piece, but not between two frame pieces) is allowed.
-This means that a piece arrangement is considered to be valid even if not all of the inner
-joins match. Note that all of the frame joins between neighboring frame pieces still have to
-match exactly. The `slip_array` of type `Vector{Int}` must be a weakly increasing sequence,
-specifying the numbers of placed pieces at which another invalid join is allowed.
-For example the vector `[220, 230, 240]` means that at least the first 219 pieces have to be
-placed with all edges matching, at least 229 pieces have to be placed with no more than one
-invalid join, at least 239 pieces with no more than two invalid joins, and for the rest of
-the pieces there must be no more than three invalid joins in total.
-
-If the `verbose` keyword argument is enabled, the numbers of estimated partial solutions and
-cumulated sums are printed to the console for each depth in the search tree. The cumulative
-sum at the final search depth represents the number of nodes that the backtracking algorithm
-has to visit in order to explore the entire search tree. The ratio between the number of
-full solutions and cumulative sum of partial solutions can be a measure for the difficulty
-of the puzzle.
-
-# Examples
-
-Estimate the number of nodes that a backtracking algorithm has to visit for an exhaustive
-search of the Eternity II puzzle, using a row-by-row search path starting at the bottom-left
-corner:
-```julia-repl
-julia> puzzle = Eternity2Puzzle();
-
-julia> estimate_search_tree(puzzle)
-1.3650311114131467e47
-```
-"""
-function estimate_search_tree(puzzle::Eternity2Puzzle, path::Vector{String}, slip_array::Vector{Int} = Int[]; verbose=false)
-    return Float64(sum(_estimate_backtracking_nodes(puzzle, path, slip_array, verbose)))
-end
-
-function estimate_search_tree(puzzle::Eternity2Puzzle, path::Symbol = :rowscan, slip_array::Vector{Int} = Int[]; verbose=false)
-    return estimate_search_tree(puzzle, generate_search_path(puzzle, path), slip_array; verbose=verbose)
-end
 
 # Numbers of corner, edge and inner pieces on the board
 function _count_pieces(board::Matrix{<:Real})

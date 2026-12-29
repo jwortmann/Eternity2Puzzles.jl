@@ -6,10 +6,10 @@ v0.4.0 (unreleased)
 
 Breaking changes:
 
-* The `estimate_solutions` function now only returns the estimated number of
-  solutions (as Float64), instead of the former tuple, which also included the
-  estimated search tree size for a backtracking algorithm. The latter is now
-  available in form of a new function `estimate_search_tree`.
+* The `estimate_solutions` function now returns only the estimated number of
+  solutions (as Float64), instead of a tuple. The estimated nodes in the search
+  tree of a backtracking algorithm are now available in form of a new function
+  `estimate_search_tree`.
 
 * Removed the `exhaustive_search` keyword argument for `SimpleBacktrackingSearch`
   in favour of a new solver type `ExhaustiveBacktrackingSearch`. This new

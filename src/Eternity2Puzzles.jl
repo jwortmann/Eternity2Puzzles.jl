@@ -9,7 +9,6 @@ using FixedPointNumbers: N0f8
 using FixedSizeArrays: FixedSizeArray, FixedSizeMatrix, FixedSizeVector
 using Pkg.MiniProgressBars: MiniProgressBar, end_progress, show_progress
 using PrecompileTools: @compile_workload
-using Printf: @printf
 using Quadmath: Float128
 using Scratch: @get_scratch!
 using ZeroOrigin: @origin
