@@ -213,12 +213,15 @@ Table 1 compares the predicted numbers of solutions with empirical results for d
 
 |                                    | Puzzle A | Puzzle B |   Puzzle C   | Eternity II |
 | ---------------------------------- | -------- | -------- | ------------ | ----------- |
-| estimated solutions                |      146 |      146 | 262881014825 |       14702 |
-| actual solutions                   |      260 |      160 | 115071633408 |             |
+| board size                         |      6x6 |      6x6 |          6x6 |       16x16 |
+| frame colors                       |        3 |        3 |            4 |           5 |
+| inner colors                       |        5 |        5 |            3 |          17 |
 | symmetries due to the board        |        4 |        4 |            4 |           1 |
 | symmetries due to symmetric pieces |        1 |        1 |            4 |           1 |
 | symmetries due to identical pieces |        1 |        1 |          384 |           1 |
 | total symmetries                   |        4 |        4 |         6144 |           1 |
+| estimated solutions                |      146 |      146 | 262881014825 |       14702 |
+| actual solutions                   |      260 |      160 | 115071633408 |     unknown |
 
 ```@raw html
 <figure>
