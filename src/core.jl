@@ -236,7 +236,7 @@ Base.in(piece::Integer, puzzle::Eternity2Puzzle) = piece in puzzle.board .>> 2
 Open a preview image of the puzzle board.
 """
 function preview(puzzle::Eternity2Puzzle)
-    filepath = joinpath(@get_scratch!("eternity2"), "preview.png")
+    filepath = tempname(suffix=".png")
     open(filepath, "w") do file
         show(file, "image/png", puzzle)
     end
@@ -252,7 +252,6 @@ end
 Open a preview image of all the puzzle pieces.
 """
 function preview_pieces(puzzle::Eternity2Puzzle)
-    filepath = joinpath(@get_scratch!("eternity2"), "preview.png")
     npieces = size(puzzle.pieces, 1)
     pieces_per_row = 16
     rows = ceil(Int, npieces/pieces_per_row)
@@ -273,6 +272,7 @@ function preview_pieces(puzzle::Eternity2Puzzle)
         y = 56*row - 47
         img[y:y+47, x:x+47] = piece_img
     end
+    filepath = tempname(suffix=".png")
     open(filepath, "w") do file
         PNGFiles.save(file, img)
     end
