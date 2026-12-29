@@ -240,7 +240,7 @@ function preview(puzzle::Eternity2Puzzle)
     open(filepath, "w") do file
         show(file, "image/png", puzzle)
     end
-    command = @static Sys.iswindows() ? `powershell.exe start $filepath` : `open $filepath`
+    command = @static Sys.iswindows() ? `powershell.exe start "$filepath"` : `open "$filepath"`
     run(command)
     nothing
 end
@@ -276,7 +276,7 @@ function preview_pieces(puzzle::Eternity2Puzzle)
     open(filepath, "w") do file
         PNGFiles.save(file, img)
     end
-    command = @static Sys.iswindows() ? `powershell.exe start $filepath` : `open $filepath`
+    command = @static Sys.iswindows() ? `powershell.exe start "$filepath"` : `open "$filepath"`
     run(command)
     nothing
 end
